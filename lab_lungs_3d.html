@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Школьная лаборатория: лёгкие в 3D</title>
+<meta name="claude:search" content="Интерактивная 3D-игра по биологии: школьная лаборатория с моделью лёгких на столе. Модель можно вращать и приближать, нажимать на части дыхательной системы и читать описания, включать прозрачные лёгкие и проходить задание на поиск органов. Похоже на виртуальный музей или учебный симулятор.">
+
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;700;800&display=swap">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#dfe9ec;font:15px/1.45 Nunito,system-ui,sans-serif;color:#12343b}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+.ui{position:fixed;left:0;right:0;padding:10px 12px;pointer-events:none}
+.top{top:0}.bot{bottom:0}
+.card{pointer-events:auto;background:rgba(255,255,255,.94);border:1px solid #bcd3d8;border-radius:14px;padding:10px 14px;box-shadow:0 4px 14px rgba(18,52,59,.15)}
+.head{display:flex;justify-content:space-between;align-items:center;gap:12px}
+h1{font-size:17px;margin:0;font-weight:800}
+.prog{font-size:13px;color:#456;white-space:nowrap}
+.bar{height:6px;background:#dbe8eb;border-radius:3px;margin-top:6px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:#1f9d8b;transition:width .4s}
+.chips{display:flex;gap:6px;overflow-x:auto;margin-top:8px;padding-bottom:2px;pointer-events:auto}
+.chip,.btn{font:700 13px Nunito,sans-serif;border:1px solid #9fc0c6;background:#fff;color:#12343b;border-radius:999px;padding:6px 12px;cursor:pointer;white-space:nowrap}
+.chip.done{background:#d9f3ee;border-color:#1f9d8b}
+.chip.done:before{content:"✓ "}
+.btn.on{background:#1f9d8b;color:#fff;border-color:#1f9d8b}
+.btns{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;pointer-events:auto}
+#panel{max-height:34vh;overflow:auto}
+#panel h2{font-size:19px;margin:0 0 4px;color:#0f7a6c}
+#panel p{margin:0 0 6px}
+#panel .fact{font-size:14px;color:#456;border-left:4px solid #f0a3b8;padding-left:10px}
+#panel .ok{color:#1b7f4f;font-weight:800}#panel .no{color:#b3261e;font-weight:800}
+#msg{position:fixed;inset:0;display:none;align-items:center;justify-content:center;text-align:center;padding:30px;font-size:18px;font-weight:700}
+@media(min-width:900px){.bot{left:auto;width:430px}}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="msg"></div>
+<div class="ui top"><div class="card"><div class="head"><h1>Лаборатория: лёгкие</h1><span class="prog" id="pg">Изучено 0 из 8</span></div><div class="bar"><i id="pb"></i></div><div class="chips" id="chips"></div></div></div>
+<div class="ui bot">
+<div class="btns"><button class="btn on" id="bB">Дыхание: вкл</button><button class="btn" id="bX">Прозрачные лёгкие</button><button class="btn" id="bM">Задание</button><button class="btn" id="bR">Сбросить вид</button></div>
+<div class="card" id="panel"></div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function(){
+/* ===== Тексты об органах ===== */
+var KEYS=["larynx","trachea","bronchi","bronchioles","alveoli","rlung","llung","diaphragm"];
+var D={
+larynx:["Гортань","Находится между глоткой и трахеей. Здесь голосовые связки: воздух заставляет их колебаться, и получается голос. Надгортанник закрывает вход в гортань при глотании.","У подростков голос «ломается» из-за роста гортани."],
+trachea:["Трахея","Трубка длиной около 10–12 см. Хрящевые полукольца не дают ей спадаться. Внутри реснички со слизью выводят пыль и микробы вверх.","Кашель помогает быстро выбросить лишнее из трахеи и бронхов."],
+bronchi:["Бронхи","Трахея делится на два бронха: правый и левый. Они ведут воздух в лёгкие и тоже имеют хрящи. Правый бронх шире и короче левого.","Бронхи ветвятся, как перевёрнутое дерево, поэтому их называют бронхиальным деревом."],
+bronchioles:["Бронхиолы","Тонкие веточки бронхов без хрящей. Мышцы в их стенках меняют просвет и регулируют поток воздуха к альвеолам.","При приступе астмы бронхиолы сужаются, и дышать становится трудно."],
+alveoli:["Альвеолы","Крошечные пузырьки на концах бронхиол. Стенки очень тонкие, вокруг них сеть капилляров. Здесь кислород переходит в кровь, а углекислый газ из крови выходит в воздух.","Альвеол сотни миллионов, их общая площадь составляет десятки квадратных метров."],
+rlung:["Правое лёгкое","Состоит из трёх долей и больше левого. На модели оно слева, как будто ты смотришь на человека напротив.","Лёгкие покрыты плеврой: двумя гладкими листками, которые уменьшают трение при дыхании."],
+llung:["Левое лёгкое","Состоит из двух долей. Оно меньше правого, потому что слева в груди располагается сердце.","В лёгких нет мышц, их растягивает движение грудной клетки и диафрагмы."],
+diaphragm:["Диафрагма","Куполообразная мышца под лёгкими. При вдохе сокращается и опускается, грудная клетка увеличивается, и воздух входит. При выдохе мышца расслабляется.","Икота — резкое сокращение диафрагмы."]};
+var Q={larynx:"Где находятся голосовые связки?",trachea:"Найди трубку с хрящевыми полукольцами.",bronchi:"Найди две ветви трахеи.",bronchioles:"Найди тонкие веточки бронхов без хрящей.",alveoli:"Где происходит газообмен?",rlung:"Найди лёгкое с тремя долями.",llung:"Найди лёгкое с двумя долями.",diaphragm:"Какая мышца опускается при вдохе?"};
+var $=function(i){return document.getElementById(i)},msg=$("msg");
+function fail(t){msg.textContent=t;msg.style.display="flex"}
+if(!window.THREE){fail("Не удалось загрузить 3D-библиотеку. Проверь интернет и обнови страницу.");return}
+var cv=$("c"),R;
+try{R=new THREE.WebGLRenderer({canvas:cv,antialias:true})}catch(e){fail("Браузер не поддерживает 3D (WebGL).");return}
+R.setPixelRatio(Math.min(devicePixelRatio,2));R.outputEncoding=THREE.sRGBEncoding;
+var S=new THREE.Scene();S.background=new THREE.Color(0xdfe9ec);
+var cam=new THREE.PerspectiveCamera(50,1,.1,60);
+
+/* ===== Свет ===== */
+S.add(new THREE.HemisphereLight(0xffffff,0x8899aa,.75));
+var dl=new THREE.DirectionalLight(0xffffff,.75);dl.position.set(3,6,4);S.add(dl);
+var pl=new THREE.PointLight(0xfff3d6,.6,14);pl.position.set(0,4.2,0);S.add(pl);
+
+/* ===== Комната ===== */
+function std(c,r){return new THREE.MeshStandardMaterial({color:c,roughness:r||.8})}
+function box(w,h,d,c,x,y,z){var m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),std(c));m.position.set(x,y,z);S.add(m);return m}
+function cyl(a,b,h,c,x,y,z,p){var m=new THREE.Mesh(new THREE.CylinderGeometry(a,b,h,16),std(c));m.position.set(x,y,z);(p||S).add(m);return m}
+function plane(w,h,mat,x,y,z,rx,ry){var m=new THREE.Mesh(new THREE.PlaneGeometry(w,h),mat);m.position.set(x,y,z);m.rotation.set(rx||0,ry||0,0);S.add(m);return m}
+function tex(w,h,fn){var c=document.createElement("canvas");c.width=w;c.height=h;fn(c.getContext("2d"),w,h);var t=new THREE.CanvasTexture(c);t.encoding=THREE.sRGBEncoding;return t}
+var ft=tex(128,128,function(g){g.fillStyle="#c5d0d2";g.fillRect(0,0,128,128);g.fillStyle="#b6c3c6";g.fillRect(0,0,64,64);g.fillRect(64,64,64,64)});
+ft.wrapS=ft.wrapT=THREE.RepeatWrapping;ft.repeat.set(7,5);
+plane(14,10,new THREE.MeshStandardMaterial({map:ft,roughness:.9}),0,0,0,-Math.PI/2,0);
+var wall=std(0xf3efe2);
+plane(14,4.5,wall,0,2.25,-5,0,0);plane(10,4.5,wall,-7,2.25,0,0,Math.PI/2);plane(10,4.5,wall,7,2.25,0,0,-Math.PI/2);
+plane(14,4.5,std(0xffffff),0,4.5,0,Math.PI/2,0);
+var band=std(0x9cbfb3);plane(14,1.2,band,0,.6,-4.99,0,0);plane(10,1.2,band,-6.99,.6,0,0,Math.PI/2);plane(10,1.2,band,6.99,.6,0,0,-Math.PI/2);
+/* Доска */
+var bt=tex(1024,448,function(g,w,h){g.fillStyle="#2f5d4c";g.fillRect(0,0,w,h);g.fillStyle="#eef5ef";g.textAlign="center";g.font="800 70px Nunito,sans-serif";g.fillText("ДЫХАТЕЛЬНАЯ СИСТЕМА",w/2,170);g.font="700 42px Nunito,sans-serif";g.fillText("Нажми на модель лёгких!",w/2,260);g.font="700 34px Nunito,sans-serif";g.fillText("Вдох — диафрагма опускается, рёбра поднимаются",w/2,340)});
+box(5.4,2.5,.08,0x8a6a45,0,2.7,-4.96);plane(5.1,2.2,new THREE.MeshBasicMaterial({map:bt}),0,2.7,-4.9,0,0);
+/* Окно */
+box(.08,2,3.4,0xffffff,-6.95,2.7,-1);plane(3.1,1.7,new THREE.MeshBasicMaterial({color:0xc6e9ff}),-6.9,2.7,-1,0,Math.PI/2);
+/* Полка с колбами */
+box(3,.06,.5,0x8a6a45,-4,2.3,-4.7);
+for(var i=0;i<6;i++){var fx=-5.1+i*.45,fl=new THREE.Mesh(new THREE.CylinderGeometry(.05,.17,.36,16),new THREE.MeshStandardMaterial({color:0xcfe8f0,transparent:true,opacity:.55,roughness:.2}));fl.position.set(fx,2.51,-4.7);S.add(fl);cyl(.14,.14,.14,[0xe8548c,0x5ee0ff,0xffd166,0x7a4fd6,0x2e9e6b,0xff8a5c][i],fx,2.38,-4.7)}
+/* Стол и табуреты */
+box(3.4,.1,1.5,0xdfe7ea,0,1,0);box(3.5,.06,1.6,0xb98b5e,0,.94,0);
+[[-1.6,-.65],[1.6,-.65],[-1.6,.65],[1.6,.65]].forEach(function(p){box(.08,.92,.08,0x6b7b84,p[0],.46,p[1])});
+[[-1.3,1.7],[1.3,1.7]].forEach(function(p){cyl(.3,.3,.06,0x2d7f7a,p[0],.62,p[1]);[[-.15,-.15],[.15,-.15],[-.15,.15],[.15,.15]].forEach(function(l){cyl(.025,.025,.6,0x6b7b84,p[0]+l[0],.3,p[1]+l[1])})});
+/* Колбы на столе */
+[[-1.35,.3,0x7ad7ff],[1.35,.2,0xf6a6c1]].forEach(function(f){var b=new THREE.Mesh(new THREE.CylinderGeometry(.06,.22,.5,20),new THREE.MeshStandardMaterial({color:0xcfe8f0,transparent:true,opacity:.5,roughness:.2}));b.position.set(f[0],1.3,f[1]);S.add(b);cyl(.18,.18,.2,f[2],f[0],1.17,f[1])});
+
+/* ===== Модель лёгких ===== */
+var M=new THREE.Group();M.position.set(0,1.99,0);M.scale.setScalar(.6);S.add(M);
+var pick=[],MAT={};
+function mk(k,c,o){MAT[k]=new THREE.MeshStandardMaterial(Object.assign({color:c,roughness:.55},o||{}));return MAT[k]}
+function reg(m,k,p){m.userData.key=k;pick.push(m);(p||M).add(m);return m}
+/* подставка */
+cyl(1.9,1.9,.12,0x3a4a52,0,-1.5,0,M);cyl(.04,.04,2.8,0x6b7b84,0,-.1,-.75,M);
+/* гортань и трахея */
+var lar=reg(new THREE.Mesh(new THREE.SphereGeometry(1,20,16),mk("larynx",0xa9c7d4)),"larynx");lar.scale.set(.2,.22,.18);lar.position.y=1.58;
+var tg=new THREE.CylinderGeometry(.13,.13,.9,18),tr=reg(new THREE.Mesh(tg,mk("trachea",0xe7b6c0)),"trachea");tr.position.y=1.0;
+for(var k=0;k<8;k++){var rg=reg(new THREE.Mesh(new THREE.TorusGeometry(.13,.024,8,20),MAT.trachea),"trachea");rg.rotation.x=Math.PI/2;rg.position.y=.62+k*.11}
+/* лёгкие */
+var lg=new THREE.Group();lg.position.y=.55;M.add(lg);
+mk("rlung",0xe8909f,{transparent:true});mk("llung",0xea96a5,{transparent:true});
+var lg1=new THREE.SphereGeometry(1,32,20);
+function lobe(k,x,y,z,a,b,c){var m=reg(new THREE.Mesh(lg1,MAT[k]),k,lg);m.position.set(x,y,z);m.scale.set(a,b,c)}
+lobe("rlung",-.62,-.05,0,.52,.42,.43);lobe("rlung",-.55,-.5,.12,.5,.3,.38);lobe("rlung",-.62,-.85,-.05,.56,.42,.44);
+lobe("llung",.6,-.15,0,.48,.55,.42);lobe("llung",.62,-.8,0,.5,.5,.44);
+/* бронхиальное дерево */
+mk("bronchi",0xd98aa0);mk("bronchioles",0x9c5fd0);mk("alveoli",0xbfe9ff,{emissive:0x113344});
+var AZ=new THREE.Vector3(0,0,1),AX=new THREE.Vector3(1,0,0),ag=new THREE.SphereGeometry(.035,8,6);
+function clampP(p,s){var c=new THREE.Vector3(s*.6,-.5,0),q=p.clone().sub(c);q.set(q.x/.42,q.y/.7,q.z/.32);if(q.length()>.9)q.setLength(.9);return new THREE.Vector3(q.x*.42,q.y*.7,q.z*.32).add(c)}
+function tube(a,b,r,k){var d=new THREE.Vector3().subVectors(b,a),L=d.length(),m=new THREE.Mesh(new THREE.CylinderGeometry(r*.8,r,L,10),MAT[k]);m.position.copy(a).addScaledVector(d,.5);m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),d.clone().normalize());reg(m,k,lg)}
+function tree(a,dir,len,r,dep,s){
+ var e=clampP(a.clone().addScaledVector(dir,len),s);tube(a,e,r,dep<2?"bronchi":"bronchioles");
+ if(dep<3){for(var j=0;j<2;j++){var sg=j?1:-1,nd=dir.clone().applyAxisAngle(AZ,sg*.6).applyAxisAngle(AX,sg*.5*(dep%2?1:-1)).normalize();tree(e,nd,len*.74,r*.7,dep+1,s)}}
+ else for(var n=0;n<4;n++){var o=reg(new THREE.Mesh(ag,MAT.alveoli),"alveoli",lg);o.position.set(e.x+(n%2-.5)*.07,e.y+(n>1?.06:-.01),e.z+(n%3-1)*.04)}
+}
+[-1,1].forEach(function(s){tree(new THREE.Vector3(0,0,0),new THREE.Vector3(s*.55,-.7,.05).normalize(),.55,.075,0,s)});
+/* диафрагма */
+var DY=-1.25,dia=reg(new THREE.Mesh(new THREE.SphereGeometry(1,32,12,0,Math.PI*2,0,Math.PI/2),mk("diaphragm",0xb4505f,{side:THREE.DoubleSide,roughness:.7})),"diaphragm");dia.scale.set(1.55,.5,.95);dia.position.y=DY;
+
+/* ===== Выбор, подсветка ===== */
+var sel=null,hov=null,xray=false,breath=true,ph=0,studied={},nst=0;
+function glow(k,on,strong){MAT[k].emissive.setHex(on?(strong?0x66404a:0x3a2830):(k==="alveoli"?0x113344:0))}
+function setSel(k){if(sel&&sel!==k)glow(sel,false);sel=k;glow(k,true,true)}
+var ray=new THREE.Raycaster(),mv=new THREE.Vector2();
+function pickAt(x,y){var r=cv.getBoundingClientRect();mv.set((x-r.left)/r.width*2-1,-((y-r.top)/r.height)*2+1);ray.setFromCamera(mv,cam);var h=ray.intersectObjects(pick,false);if(!h.length)return null;
+ if(xray)for(var i=0;i<h.length;i++){var k=h[i].object.userData.key;if(k==="bronchi"||k==="bronchioles"||k==="alveoli")return k}
+ return h[0].object.userData.key}
+
+/* ===== Камера: вращение, масштаб ===== */
+var th=.25,pv=1.35,rad=4.5,T=new THREE.Vector3(0,2.1,0),ptr={},st=null,pd=0;
+function cl(v,a,b){return Math.max(a,Math.min(b,v))}
+function setCam(){cam.position.set(T.x+rad*Math.sin(pv)*Math.sin(th),T.y+rad*Math.cos(pv),T.z+rad*Math.sin(pv)*Math.cos(th));cam.lookAt(T)}
+function pinch(){var k=Object.keys(ptr);if(k.length<2)return 0;var a=ptr[k[0]],b=ptr[k[1]];return Math.hypot(a.x-b.x,a.y-b.y)}
+cv.addEventListener("pointerdown",function(e){cv.setPointerCapture(e.pointerId);ptr[e.pointerId]={x:e.clientX,y:e.clientY};st={mv:0};pd=pinch()});
+cv.addEventListener("pointermove",function(e){var p=ptr[e.pointerId];
+ if(!p){if(e.pointerType==="touch")return;var k=pickAt(e.clientX,e.clientY);if(k!==hov){if(hov&&hov!==sel)glow(hov,false);hov=k;if(k&&k!==sel)glow(k,true,false)}cv.style.cursor=k?"pointer":"grab";return}
+ var dx=e.clientX-p.x,dy=e.clientY-p.y;p.x=e.clientX;p.y=e.clientY;
+ if(Object.keys(ptr).length>=2){var d=pinch();if(pd)rad=cl(rad*pd/d,2.2,7);pd=d;st.mv=99}
+ else{th=cl(th-dx*.006,-1.5,1.5);pv=cl(pv-dy*.005,.55,1.52);st.mv+=Math.abs(dx)+Math.abs(dy)}});
+function up(e){if(!ptr[e.pointerId])return;delete ptr[e.pointerId];pd=0;
+ if(st&&st.mv<6&&!Object.keys(ptr).length){var k=pickAt(e.clientX,e.clientY);if(k)act(k)}}
+cv.addEventListener("pointerup",up);cv.addEventListener("pointercancel",function(e){delete ptr[e.pointerId];pd=0});
+cv.addEventListener("wheel",function(e){e.preventDefault();rad=cl(rad*(1+e.deltaY*.001),2.2,7)},{passive:false});
+
+/* ===== Интерфейс ===== */
+var panel=$("panel"),chips=$("chips");
+function show(h,body,fact,cls){panel.innerHTML="";var a=document.createElement("h2");a.textContent=h;panel.appendChild(a);
+ if(body){var p=document.createElement("p");p.textContent=body;if(cls)p.className=cls;panel.appendChild(p)}
+ if(fact){var f=document.createElement("p");f.className="fact";f.textContent=fact;panel.appendChild(f)}}
+function welcome(){show("Добро пожаловать в лабораторию!","Нажимай на части модели лёгких, чтобы изучить их. Вращай модель пальцем или мышью, приближай колесом или щипком. Кнопка «Прозрачные лёгкие» покажет бронхи и альвеолы внутри.")}
+function prog(){$("pg").textContent="Изучено "+nst+" из 8";$("pb").style.width=nst/8*100+"%"}
+KEYS.forEach(function(k){var b=document.createElement("button");b.className="chip";b.id="ch"+k;b.textContent=D[k][0];b.onclick=function(){act(k)};chips.appendChild(b)});
+function study(k){setSel(k);show(D[k][0],D[k][1],"Интересно: "+D[k][2]);
+ if((k==="bronchi"||k==="bronchioles"||k==="alveoli")&&!xray)panel.insertAdjacentHTML("beforeend","<p class='fact'>Подсказка: включи «Прозрачные лёгкие», чтобы лучше разглядеть.</p>");
+ if(!studied[k]){studied[k]=1;nst++;$("ch"+k).classList.add("done");prog();if(nst===8)panel.insertAdjacentHTML("beforeend","<p class='ok'>Все части изучены! Теперь попробуй «Задание».</p>")}}
+
+/* ===== Игра «Задание» ===== */
+var mis=null;
+function shuffle(a){a=a.slice();for(var i=a.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)),t=a[i];a[i]=a[j];a[j]=t}return a}
+function ask(){if(!mis)return;var k=mis.o[mis.i];mis.t=0;
+ show("Задание "+(mis.i+1)+" из 8",Q[k],"Очки: "+mis.s);
+ if((k==="bronchioles"||k==="alveoli"||k==="bronchi")&&!xray)panel.insertAdjacentHTML("beforeend","<p class='fact'>Подсказка: включи «Прозрачные лёгкие».</p>")}
+function check(k){var m=mis,t=m.o[m.i];
+ if(k===t){if(!m.t)m.s++;setSel(k);m.i++;
+  if(m.i<8){show("Верно!",D[k][0]+" — правильный ответ.","Очки: "+m.s,"ok");setTimeout(function(){if(mis===m)ask()},1600)}
+  else show("Задание пройдено!","С первой попытки верно: "+m.s+" из 8. Нажми «Выйти из задания», чтобы снова изучать части.",null,"ok")}
+ else{m.t++;show("Не то",null);panel.insertAdjacentHTML("beforeend","<p class='no'>Это "+D[k][0]+". Попробуй ещё.</p><p>"+Q[t]+"</p>")}}
+function act(k){if(mis){if(mis.i<8)check(k)}else study(k)}
+$("bM").onclick=function(){if(mis){mis=null;this.textContent="Задание";this.classList.remove("on");chips.style.display="";welcome()}
+ else{mis={o:shuffle(KEYS),i:0,s:0,t:0};this.textContent="Выйти из задания";this.classList.add("on");chips.style.display="none";ask()}};
+$("bB").onclick=function(){breath=!breath;this.textContent="Дыхание: "+(breath?"вкл":"выкл");this.classList.toggle("on",breath)};
+$("bX").onclick=function(){xray=!xray;this.classList.toggle("on",xray);["rlung","llung"].forEach(function(k){MAT[k].opacity=xray?.22:1;MAT[k].depthWrite=!xray})};
+$("bR").onclick=function(){th=.25;pv=1.35;rad=innerWidth/innerHeight<.8?5.6:4.5};
+
+/* ===== Цикл ===== */
+function rs(){var w=innerWidth,h=innerHeight;R.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();if(w/h<.8&&rad<5.5)rad=5.6}
+addEventListener("resize",rs);rs();welcome();prog();
+var t0=performance.now();
+(function loop(){
+ var t=(performance.now()-t0)/1000;
+ if(breath)ph=(1-Math.cos(t*2*Math.PI/6))/2;else ph+=(0-ph)*.06;
+ lg.scale.set(1+.08*ph,1+.14*ph,1+.08*ph);dia.position.y=DY-.2*ph;
+ setCam();R.render(S,cam);requestAnimationFrame(loop)})();
+})();
+</script>
+</body>
+</html>
